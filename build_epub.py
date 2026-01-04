@@ -204,6 +204,37 @@ def process_images(soup, book, image_cache):
     return soup
 
 
+def process_links(soup, known_files):
+    for a in soup.find_all("a", href=True):
+        href = a["href"]
+
+        # Handle protocol-relative URLs
+        if href.startswith("//"):
+            href = "https:" + href
+
+        try:
+            parsed = urllib.parse.urlparse(href)
+        except ValueError:
+            continue
+
+        # Check if it's an internal link to av8n.com/how/
+        if parsed.netloc == "www.av8n.com" and parsed.path.startswith("/how/"):
+            path = parsed.path
+            fragment = parsed.fragment
+
+            filename = os.path.basename(path)
+            if not filename or path.endswith("/"):
+                filename = "index.html"
+
+            if filename in known_files:
+                new_href = filename
+                if fragment:
+                    new_href += "#" + fragment
+                a["href"] = new_href
+
+    return soup
+
+
 def get_sections(soup, filename):
     sections = []
     current_h2 = None
@@ -279,6 +310,8 @@ def main():
     chapters_list = get_chapter_list()
     print(f"Found {len(chapters_list)} chapters.")
 
+    known_files = {filename for _, filename in chapters_list}
+
     spine = []
     toc_items = []
     image_cache = {}
@@ -297,6 +330,7 @@ def main():
 
         soup = clean_soup(soup)
         soup = process_images(soup, book, image_cache)
+        soup = process_links(soup, known_files)
 
         # Update title from h1 if possible
         h1 = soup.find("h1")
