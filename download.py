@@ -110,16 +110,8 @@ def main():
         # We are interested in html files in /how/htm/
         if "/how/htm/" in url_no_frag and url_no_frag not in seen_urls:
             # Filter out non-content pages if needed
-            if any(
-                x in url_no_frag
-                for x in [
-                    "xref.html",
-                    "bibl.html",
-                    "about.html",
-                    "author.html",
-                    "title.html",
-                ]
-            ):
+            # User requested to include bibliography, about, author, index etc.
+            if "title.html" in url_no_frag:
                 continue
 
             seen_urls.add(url_no_frag)

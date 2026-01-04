@@ -35,10 +35,6 @@ def get_chapter_list():
 
             # Filter unwanted
             if filename in [
-                "xref.html",
-                "bibl.html",
-                "about.html",
-                "author.html",
                 "title.html",
             ]:
                 continue
@@ -61,11 +57,17 @@ def clean_soup(soup):
     for f in soup.find_all("form"):
         f.decompose()
 
+    # Remove "Marketing Needed" spam
+    # It seems to be in a text node or a span/div.
+    # Example: "[][] [Marketing Needed -- Can You Help?]"
+    marketing_text = "Marketing Needed -- Can You Help?"
+    for element in soup.find_all(string=re.compile(re.escape(marketing_text))):
+        parent = element.parent
+        if parent:
+            parent.decompose()
+
     # Remove navigation divs
     # They usually contain [Contents], [Next], etc.
-    # Strategy: Find links with specific text and remove their container if it looks like a nav bar
-    # Or just remove the links themselves.
-
     nav_texts = [
         "[Contents]",
         "[Next]",
@@ -76,18 +78,13 @@ def clean_soup(soup):
         "Previous",
         "Next",
         "Contents",
+        "Up",
+        "[Up]",
     ]
 
     for a in soup.find_all("a"):
         if a.get_text().strip() in nav_texts:
-            # Check parent
-            # If parent is a div with text-align:right or similar, maybe remove parent?
-            # But sometimes they are just loose.
-            # Let's just remove the link for now.
             a.decompose()
-
-    # Also remove the "Navigation" text that might be left over like "[]"
-    # This is hard to do perfectly without regex on text nodes.
 
     # Remove specific divs if we can identify them
     # In intro.html: <div style="text-align:right"> ... </div>
@@ -96,6 +93,20 @@ def clean_soup(soup):
             # Check if it contains nav links
             if div.find("a", string=re.compile(r"Contents|Next|Previous")):
                 div.decompose()
+
+    # Clean up stray brackets like "[]" or "[][]"
+    # These are often left over text nodes after removing links.
+    for text_node in soup.find_all(string=True):
+        if isinstance(text_node, str):
+            cleaned_text = text_node.replace("[]", "").replace("[][]", "").strip()
+            if len(cleaned_text) == 0 and len(text_node) > 0:
+                # If it was just brackets/whitespace, remove it
+                text_node.replace_with("")
+            elif cleaned_text != text_node:
+                # If we removed brackets but there is still text, update it
+                # Be careful not to remove brackets that are part of content
+                # But "[]" is rarely content.
+                text_node.replace_with(text_node.replace("[]", "").replace("[][]", ""))
 
     return soup
 
@@ -204,6 +215,10 @@ def main():
             title = h1.get_text(strip=True)
         elif soup.title:
             title = soup.title.get_text(strip=True)
+
+        # Fix title spacing: "1Introduction" -> "1 Introduction"
+        # Look for a digit followed immediately by an uppercase letter
+        title = re.sub(r"(\d)([A-Z])", r"\1 \2", title)
 
         c = epub.EpubHtml(title=title, file_name=filename, lang="en")
 
