@@ -2,7 +2,7 @@ import requests
 from bs4 import BeautifulSoup
 import os
 import urllib.parse
-import time
+import concurrent.futures
 
 BASE_URL = "https://www.av8n.com/how/"
 OUTPUT_DIR = "raw_content"
@@ -42,7 +42,10 @@ def save_file(url, content):
     return local_path
 
 
-def download_resource(url, session):
+def download_resource(url, session=None):
+    if session is None:
+        session = requests.Session()
+
     try:
         # Check if already downloaded? (Maybe skip for now to ensure freshness or check existence)
         # Let's check existence to speed up re-runs
@@ -52,6 +55,10 @@ def download_resource(url, session):
             path = path[1:]
         if path.startswith("how/"):
             path = path[4:]
+
+        if not path or path.endswith("/"):
+            path = os.path.join(path, "index.html")
+
         local_path = os.path.join(OUTPUT_DIR, path)
 
         if os.path.exists(local_path):
@@ -62,11 +69,40 @@ def download_resource(url, session):
         resp = session.get(url, headers=HEADERS)
         resp.raise_for_status()
         save_file(url, resp.content)
-        time.sleep(0.1)  # Be nice
+        # time.sleep(0.1)  # Be nice - removed for parallel
         return local_path, False
     except Exception as e:
         print(f"Failed to download {url}: {e}")
         return None, False
+
+
+def process_chapter(chapter_url):
+    session = requests.Session()
+    local_chap_path, cached = download_resource(chapter_url, session)
+    if not local_chap_path:
+        return
+
+    # Parse chapter to find images
+    # We read the file we just saved (or cached)
+    try:
+        with open(local_chap_path, "r", encoding="utf-8", errors="ignore") as f:
+            chap_soup = BeautifulSoup(f, "html.parser")
+
+        # Find images
+        images = []
+        for img in chap_soup.find_all("img"):
+            src = img.get("src")
+            if src:
+                img_full_url = urllib.parse.urljoin(chapter_url, src)
+                images.append(img_full_url)
+
+        # Download images
+        # We can do this sequentially within the thread, or submit them too.
+        # Sequential per chapter is probably fine.
+        for img_url in images:
+            download_resource(img_url, session)
+    except Exception as e:
+        print(f"Error processing chapter {chapter_url}: {e}")
 
 
 def main():
@@ -98,6 +134,18 @@ def main():
     with open(os.path.join(OUTPUT_DIR, "index.html"), "wb") as f:
         f.write(resp.content)
 
+    # Download images from the main page (TOC)
+    print("Downloading images from TOC...")
+    toc_images = []
+    for img in soup.find_all("img"):
+        src = img.get("src")
+        if src:
+            img_full_url = urllib.parse.urljoin(BASE_URL, src)
+            toc_images.append(img_full_url)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+        executor.map(download_resource, toc_images)
+
     chapters = []
     seen_urls = set()
 
@@ -119,28 +167,10 @@ def main():
 
     print(f"Found {len(chapters)} chapters.")
 
-    # 2. Download Chapters and their Images
-    for chapter_url in chapters:
-        local_chap_path, cached = download_resource(chapter_url, session)
-        if not local_chap_path:
-            continue
-
-        # Parse chapter to find images
-        # We read the file we just saved (or cached)
-        with open(local_chap_path, "r", encoding="utf-8", errors="ignore") as f:
-            chap_soup = BeautifulSoup(f, "html.parser")
-
-        # Find images
-        images = []
-        for img in chap_soup.find_all("img"):
-            src = img.get("src")
-            if src:
-                img_full_url = urllib.parse.urljoin(chapter_url, src)
-                images.append(img_full_url)
-
-        # Download images
-        for img_url in images:
-            download_resource(img_url, session)
+    # 2. Download Chapters and their Images in Parallel
+    print("Downloading chapters in parallel...")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+        executor.map(process_chapter, chapters)
 
     print("Download complete.")
 
