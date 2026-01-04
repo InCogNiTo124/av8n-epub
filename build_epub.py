@@ -211,7 +211,7 @@ def get_sections(soup, filename):
     header_count = 0
 
     for header in soup.find_all(["h2", "h3"]):
-        text = header.get_text(strip=True)
+        text = " ".join(header.get_text(strip=False).split())
         if not text:
             continue
 
@@ -301,9 +301,9 @@ def main():
         # Update title from h1 if possible
         h1 = soup.find("h1")
         if h1:
-            title = h1.get_text(strip=True)
+            title = " ".join(h1.get_text(strip=False).split())
         elif soup.title:
-            title = soup.title.get_text(strip=True)
+            title = " ".join(soup.title.get_text(strip=False).split())
 
         chapter, sections = create_chapter(book, title, filename, soup)
         spine.append(chapter)
